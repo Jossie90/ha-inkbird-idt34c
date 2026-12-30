@@ -5,8 +5,12 @@ patched [`inkbird-ble`](https://github.com/Bluetooth-Devices/inkbird-ble) 1.7.1.
 It uses Home Assistant's Bluetooth stack, so any ESPHome Bluetooth proxy with
 active connections works as a relay.
 
-Tested with a real IDT-34c-B over a PC's Bluetooth adapter: login, probe 1,
-unplugged probes and battery. Not yet tested through an ESPHome proxy.
+Tested with a real IDT-34c-B:
+
+- Installed through HACS and working in a live Home Assistant.
+- Over a PC's Bluetooth adapter: login, probe 1, unplugged probes and battery.
+
+Not yet confirmed through an ESPHome proxy.
 
 ## What is different
 
