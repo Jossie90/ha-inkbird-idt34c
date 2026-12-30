@@ -7,10 +7,9 @@ active connections works as a relay.
 
 Tested with a real IDT-34c-B:
 
-- Installed through HACS and working in a live Home Assistant.
+- Installed through HACS and working in a live Home Assistant, connected through
+  an ESPHome Bluetooth proxy.
 - Over a PC's Bluetooth adapter: login, probe 1, unplugged probes and battery.
-
-Not yet confirmed through an ESPHome proxy.
 
 ## What is different
 
