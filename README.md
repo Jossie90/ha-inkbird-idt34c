@@ -19,6 +19,8 @@ Tested with a real IDT-34c-B:
 - Reads the temperatures itself, within 20 seconds, if the thermometer does not
   push them.
 - Offers the thermometer automatically when it is switched on.
+- Makes the sensors "unavailable" after a minute without a reading, instead of
+  keeping the last temperature. It keeps trying to reconnect.
 - Shows four probes instead of six. An unplugged probe is "unknown".
 
 ## Install

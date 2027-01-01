@@ -5,7 +5,7 @@ from datetime import datetime, timedelta
 import logging
 from typing import Any, override
 
-from .inkbird_ble import INKBIRDBluetoothDeviceData, SensorUpdate
+from .inkbird_ble import INKBIRDBluetoothDeviceData, Model, SensorUpdate
 
 from homeassistant.components.bluetooth import (
     BluetoothReachabilityIntent,
@@ -20,9 +20,9 @@ from homeassistant.components.bluetooth.active_update_processor import (
     ActiveBluetoothProcessorCoordinator,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import CALLBACK_TYPE, HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryNotReady
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 
 from .const import CONF_DEVICE_DATA, CONF_DEVICE_TYPE, DOMAIN
 
@@ -37,6 +37,10 @@ FALLBACK_POLL_INTERVAL = timedelta(seconds=180)
 # 30s is the longest active window habluetooth allows (AUTO_WINDOW_MAX_DURATION)
 # and spans a full broadcast interval even at the 30s end of the range.
 ACTIVE_SCAN_DURATION = 30.0
+
+# A connected IDT-34c-B delivers a reading at least every 20 seconds. Without
+# one for this long, the last temperatures must not be shown as if they are live.
+READING_TIMEOUT = 60.0
 
 
 class INKBIRDActiveBluetoothProcessorCoordinator(
@@ -57,6 +61,11 @@ class INKBIRDActiveBluetoothProcessorCoordinator(
         self._entry = entry
         self._device_type = device_type
         self._device_data = device_data
+        # Advertisements say nothing about the temperatures of an IDT-34c-B, and
+        # may stop while it is connected, so only readings make it available.
+        self._needs_readings = device_type == Model.IDT_34C_B
+        self._has_reading = False
+        self._cancel_reading_timeout: CALLBACK_TYPE | None = None
         address = entry.unique_id
         assert address is not None
         super().__init__(
@@ -101,6 +110,60 @@ class INKBIRDActiveBluetoothProcessorCoordinator(
             )
         await self._data.async_start(service_info, service_info.device)
         self._entry.async_on_unload(self._data.async_stop)
+        self._entry.async_on_unload(self._async_cancel_reading_timeout)
+
+    @property
+    @override
+    def available(self) -> bool:
+        """Return if the device is available."""
+        if self._needs_readings and not self._has_reading:
+            return False
+        return super().available
+
+    @callback
+    @override
+    def async_set_updated_data(self, update: SensorUpdate) -> None:
+        """Handle a reading received over the connection."""
+        if self._needs_readings:
+            if not self._has_reading:
+                self._has_reading = True
+                # An advertisement may have set this. Clear it so that every
+                # entity is updated, not only those with a changed value.
+                self._available = False
+            self._async_cancel_reading_timeout()
+            self._cancel_reading_timeout = async_call_later(
+                self.hass, READING_TIMEOUT, self._async_reading_timeout
+            )
+        super().async_set_updated_data(update)
+
+    @callback
+    def _async_reading_timeout(self, _: datetime) -> None:
+        """Mark the device unavailable because the readings stopped."""
+        self._cancel_reading_timeout = None
+        self._has_reading = False
+        _LOGGER.debug("No reading from %s for %s s", self.name, READING_TIMEOUT)
+        for processor in self._processors:
+            processor.async_handle_unavailable()
+
+    @callback
+    def _async_cancel_reading_timeout(self) -> None:
+        """Cancel the reading timeout."""
+        if self._cancel_reading_timeout:
+            self._cancel_reading_timeout()
+            self._cancel_reading_timeout = None
+
+    @callback
+    @override
+    def _async_handle_unavailable(
+        self, service_info: BluetoothServiceInfoBleak
+    ) -> None:
+        """Handle the advertisements stopping."""
+        if self._needs_readings and self._has_reading:
+            # Still connected, or the reading timeout is about to handle it.
+            self._last_unavailable_time = service_info.time
+            self._last_name = service_info.name
+            return
+        super()._async_handle_unavailable(service_info)
 
     @override
     async def _async_poll_data(
